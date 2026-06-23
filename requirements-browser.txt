@@ -1,0 +1,11 @@
+# Dependência OPCIONAL — modo navegador da CVC (--cvc-browser)
+#
+# Coleta pacotes completos da CVC renderizando a página num Chromium real
+# (a CVC bloqueia HTTP simples com 403/anti-bot). Sem isto, o comando --cvc
+# ainda funciona e exibe os links diretos da CVC.
+#
+# Instale com:
+#     pip install -r requirements-browser.txt
+#     python -m playwright install chromium
+
+playwright>=1.40

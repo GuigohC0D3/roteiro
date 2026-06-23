@@ -1,0 +1,8 @@
+# Roteiro — planejador de viagens
+#
+# O núcleo NÃO tem dependências: roda só com a biblioteca padrão do Python
+# (3.10+). Voos/hotéis (deep-links), atrações (OpenStreetMap), câmbio e IA
+# local (Ollama via HTTP) não exigem nenhum pacote externo.
+#
+# Modo navegador da CVC (--cvc-browser) é OPCIONAL — veja:
+#     requirements-browser.txt

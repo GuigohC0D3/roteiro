@@ -1,0 +1,10 @@
+# Dependências OPCIONAIS — exportar o relatório (--out roteiro.xlsx | .pdf)
+#
+# Sem elas, o relatório continua disponível em Markdown (.md), que não
+# precisa de nenhum pacote externo.
+#
+# Instale com:
+#     pip install -r requirements-export.txt
+
+openpyxl>=3.1     # exportar para .xlsx (planilha)
+fpdf2>=2.7        # exportar para .pdf

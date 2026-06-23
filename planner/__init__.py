@@ -1,14 +1,14 @@
-"""Toronto Trip Planner — pacote de planejamento de viagem a Toronto.
+"""Roteiro — planejador de viagens para qualquer destino.
 
-Gera um relatório financeiro + roteiro personalizado (dias/semanas/meses/anos),
-com cotação ao vivo e fallback offline. Somente biblioteca padrão.
+Geocoding e atrações via OpenStreetMap, links de busca prontos para voos/hotéis
+e resumo financeiro com câmbio ao vivo. Sem chaves de API, sem dependências.
 """
-from .models import Profile, Plan
-from .planning import build_plan, estimate_total, resolve_duration
+from .currency import FALLBACK_RATES_FROM_USD, Money, fetch_live_rates
+from .models import Plan, TripRequest
+from .planning import build_plan, resolve_dates
 from .report import render
-from .currency import Money, fetch_live_rates, FALLBACK_RATES_FROM_CAD
 
 __all__ = [
-    "Profile", "Plan", "build_plan", "estimate_total", "resolve_duration",
-    "render", "Money", "fetch_live_rates", "FALLBACK_RATES_FROM_CAD",
+    "TripRequest", "Plan", "build_plan", "resolve_dates", "render",
+    "Money", "fetch_live_rates", "FALLBACK_RATES_FROM_USD",
 ]

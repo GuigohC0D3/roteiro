@@ -1,43 +1,50 @@
-"""Conversão de moedas (CAD/BRL/USD) com cotação ao vivo e fallback offline."""
+"""Conversão de moedas para qualquer par, com cotação ao vivo e fallback offline.
+
+Cotações ao vivo via open.er-api.com (base configurável). Tudo via stdlib.
+"""
 from __future__ import annotations
 
-import json
-import urllib.request
+from .http import HttpError, get_json
 
-# Fallback offline (junho/2026). Base = CAD.
-FALLBACK_RATES_FROM_CAD = {"CAD": 1.0, "BRL": 3.64, "USD": 0.706}
+# Fallback offline (≈ junho/2026), base = USD.
+FALLBACK_RATES_FROM_USD = {
+    "USD": 1.0, "BRL": 5.15, "EUR": 0.92, "GBP": 0.79,
+    "CAD": 1.36, "AUD": 1.50, "JPY": 156.0, "MXN": 18.2,
+    "ARS": 900.0, "CLP": 940.0, "CHF": 0.90,
+}
 
 
-def fetch_live_rates() -> dict[str, float] | None:
-    """Tenta buscar cotação ao vivo (CAD como base). Retorna None se falhar."""
+def fetch_live_rates(base: str = "USD") -> dict[str, float] | None:
+    """Cotação ao vivo (1 `base` em cada moeda). None se falhar."""
     try:
-        url = "https://open.er-api.com/v6/latest/CAD"
-        with urllib.request.urlopen(url, timeout=6) as resp:
-            data = json.loads(resp.read().decode())
-        if data.get("result") == "success":
-            r = data["rates"]
-            return {"CAD": 1.0, "BRL": r["BRL"], "USD": r["USD"]}
-    except Exception:
-        pass
+        data = get_json(f"https://open.er-api.com/v6/latest/{base}", timeout=6)
+    except HttpError:
+        return None
+    if data.get("result") == "success":
+        return data.get("rates")
     return None
 
 
 class Money:
-    """Conversor entre CAD, BRL e USD usando taxas com base em CAD."""
+    """Conversor genérico. `rates` = quanto vale 1 unidade da base em cada moeda."""
 
-    def __init__(self, rates_from_cad: dict[str, float]):
-        self.r = rates_from_cad  # quanto vale 1 CAD em cada moeda
+    def __init__(self, rates: dict[str, float], base: str = "USD"):
+        self.r = rates
+        self.base = base
+
+    def has(self, currency: str) -> bool:
+        return currency in self.r
 
     def convert(self, amount: float, frm: str, to: str) -> float:
-        amount_in_cad = amount / self.r[frm]
-        return amount_in_cad * self.r[to]
+        if frm == to:
+            return amount
+        # converte para a base, depois para o destino
+        in_base = amount / self.r.get(frm, 1.0)
+        return in_base * self.r.get(to, 1.0)
 
-    def show(self, amount: float, currency: str) -> str:
-        """Formata um valor mostrando original, CAD e BRL."""
-        cad = self.convert(amount, currency, "CAD")
-        brl = self.convert(amount, currency, "BRL")
+    def show(self, amount: float, currency: str, also: str = "BRL") -> str:
+        """Formata mostrando o valor original e, se diferente, em `also`."""
         parts = [f"{amount:,.0f} {currency}"]
-        if currency != "CAD":
-            parts.append(f"≈ {cad:,.0f} CAD")
-        parts.append(f"≈ R$ {brl:,.2f}")
+        if also and also != currency and self.has(also) and self.has(currency):
+            parts.append(f"≈ {self.convert(amount, currency, also):,.2f} {also}")
         return " | ".join(parts)

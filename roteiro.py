@@ -10,7 +10,7 @@ Uso:
     python roteiro.py --from GRU --to Paris --depart 2026-08-01 \
         --nights 5 --budget 12000 --currency BRL --style medio --out roteiro.md
 
-IA local (Ollama — instale e rode `ollama pull llama3.2`):
+IA local (Ollama — instale e rode `ollama pull qwen2.5:3b`):
     python roteiro.py --prompt "Paris em agosto, 5 noites, curto museus, R$12mil"
     python roteiro.py --from GRU --to Roma --depart 2026-09-10 --nights 4 \
         --budget 9000 --ai                              # roteiro real + narrativa

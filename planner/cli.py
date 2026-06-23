@@ -95,7 +95,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                     help="Enriquecer o roteiro real com narrativa da IA local")
     ap.add_argument("--ai-full", action="store_true",
                     help="Gerar o roteiro inteiro só pela IA (sem OSM/câmbio)")
-    ap.add_argument("--model", help="Modelo do Ollama (default: env OLLAMA_MODEL ou llama3.2)")
+    ap.add_argument("--model", help="Modelo do Ollama (default: env OLLAMA_MODEL ou qwen2.5:3b)")
     ap.add_argument("--cvc", action="store_true",
                     help="Buscar e exibir pacotes completos da CVC no terminal")
     ap.add_argument("--cvc-dest",

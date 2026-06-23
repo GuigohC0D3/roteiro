@@ -117,8 +117,10 @@ class NarrateTests(unittest.TestCase):
         return p
 
     def test_narrate_returns_content_and_passes_real_places(self):
-        with patch("planner.ai.post_json",
-                   return_value=_ollama_reply("# narrativa")) as p:
+        # narrate usa streaming: NDJSON em pedaços, com flag final done.
+        chunks = [{"message": {"content": "# narr"}, "done": False},
+                  {"message": {"content": "ativa"}, "done": True}]
+        with patch("planner.ai.post_json_stream", return_value=iter(chunks)) as p:
             out = ai.narrate(self._plan())
         self.assertEqual(out, "# narrativa")
         user_msg = p.call_args.args[1]["messages"][-1]["content"]
@@ -126,15 +128,17 @@ class NarrateTests(unittest.TestCase):
         self.assertIn("dia livre", user_msg)   # dia sem itens
 
     def test_narrate_propagates_unavailable(self):
-        with patch("planner.ai.post_json", side_effect=HttpError(0, "down")):
+        with patch("planner.ai.post_json_stream", side_effect=HttpError(0, "down")):
             with self.assertRaises(ai.AIUnavailable):
                 ai.narrate(self._plan())
 
 
 class GenerateFullTests(unittest.TestCase):
     def test_appends_disclaimer(self):
-        with patch("planner.ai.post_json",
-                   return_value=_ollama_reply("## Roteiro")):
+        # generate_full usa streaming: NDJSON em pedaços com done final.
+        chunks = [{"message": {"content": "## Rot"}, "done": False},
+                  {"message": {"content": "eiro"}, "done": True}]
+        with patch("planner.ai.post_json_stream", return_value=iter(chunks)):
             out = ai.generate_full("mochilão pela Tailândia")
         self.assertTrue(out.startswith("## Roteiro"))
         self.assertIn("gerado 100% por IA", out)

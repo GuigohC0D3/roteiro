@@ -5,20 +5,30 @@ Três papéis:
   2. narrate        — escreve a narrativa dia a dia sobre as atrações reais.
   3. generate_full  — gera um roteiro inteiro só pela IA (sem OSM/câmbio).
 
-Instale o Ollama (https://ollama.com) e baixe um modelo, ex.: `ollama pull llama3.2`.
+Instale o Ollama (https://ollama.com) e baixe um modelo, ex.: `ollama pull qwen2.5:3b`.
 Config por ambiente: OLLAMA_HOST (default localhost:11434), OLLAMA_MODEL.
 """
 from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import date, timedelta
 
 from .data import VALID_CURRENCIES, VALID_INTERESTS, VALID_STYLES
-from .http import HttpError, get_json, post_json
+from .http import HttpError, get_json, post_json, post_json_stream
 
 HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
+DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
+# Timeout por leitura (s). Generoso por padrão: CPU sem GPU gera ~6 tok/s.
+TIMEOUT = float(os.environ.get("OLLAMA_TIMEOUT", "600"))
+
+# Amostragem: top_p estável + penalidade de repetição reduzem o texto
+# "estranho"/repetitivo de modelos pequenos; num_ctx maior evita perda de
+# coerência em roteiros longos (o default do Ollama, 2048, costuma truncar).
+TOP_P = float(os.environ.get("OLLAMA_TOP_P", "0.9"))
+REPEAT_PENALTY = float(os.environ.get("OLLAMA_REPEAT_PENALTY", "1.15"))
+NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "4096"))
 
 
 class AIUnavailable(Exception):
@@ -43,21 +53,55 @@ def models() -> list[str]:
 
 
 def _chat(messages: list[dict], model: str, *, fmt: str | None = None,
-          temperature: float = 0.4, timeout: float = 180) -> str:
+          temperature: float = 0.4, timeout: float | None = None,
+          stream: bool = False, echo: bool = False) -> str:
+    """Conversa com o Ollama. Se `stream`, lê token a token (e ecoa se `echo`)."""
+    timeout = TIMEOUT if timeout is None else timeout
     payload: dict = {
-        "model": model, "messages": messages, "stream": False,
-        "options": {"temperature": temperature},
+        "model": model, "messages": messages, "stream": stream,
+        "options": {
+            "temperature": temperature, "top_p": TOP_P,
+            "repeat_penalty": REPEAT_PENALTY, "num_ctx": NUM_CTX,
+        },
     }
     if fmt:
         payload["format"] = fmt
-    try:
-        data = post_json(f"{HOST}/api/chat", payload, timeout=timeout)
-    except HttpError as e:
-        raise AIUnavailable(f"Ollama indisponível ({e}). Rode `ollama serve`.") from e
-    content = (data.get("message") or {}).get("content", "").strip()
+
+    if stream:
+        parts: list[str] = []
+        try:
+            for chunk in post_json_stream(f"{HOST}/api/chat", payload,
+                                          timeout=timeout):
+                piece = (chunk.get("message") or {}).get("content", "")
+                if piece:
+                    parts.append(piece)
+                    if echo:
+                        print(piece, end="", file=sys.stderr, flush=True)
+                if chunk.get("done"):
+                    break
+        except HttpError as e:
+            raise AIUnavailable(_unavailable_msg(e)) from e
+        if echo:
+            print(file=sys.stderr)
+        content = "".join(parts).strip()
+    else:
+        try:
+            data = post_json(f"{HOST}/api/chat", payload, timeout=timeout)
+        except HttpError as e:
+            raise AIUnavailable(_unavailable_msg(e)) from e
+        content = (data.get("message") or {}).get("content", "").strip()
+
     if not content:
         raise AIUnavailable("Resposta vazia do modelo.")
     return content
+
+
+def _unavailable_msg(e: HttpError) -> str:
+    if "timed out" in str(e).lower():
+        return (f"Ollama expirou ({e}). O modelo é lento nesta máquina; "
+                "aumente OLLAMA_TIMEOUT ou use um modelo menor (ex.: "
+                "OLLAMA_MODEL=qwen2.5:1.5b).")
+    return f"Ollama indisponível ({e}). Verifique se o app/serviço está rodando."
 
 
 # ---------------------------------------------------------------------------
@@ -149,16 +193,21 @@ def narrate(plan, model: str | None = None) -> str:
     roteiro = "\n".join(days)
 
     system = (
-        "Você é um guia de viagens carismático. Escreva em português do Brasil, "
-        "em Markdown bem formatado e agradável de ler. Use APENAS os locais "
-        "fornecidos — não invente novas atrações.\n"
+        "Você é um guia de viagens experiente. Escreva em português do Brasil "
+        "natural e fluente, em Markdown bem formatado.\n"
+        "REGRAS:\n"
+        "- Use APENAS os locais fornecidos — NÃO invente atrações, endereços, "
+        "nomes de restaurantes/hotéis nem preços.\n"
+        "- Se não souber um detalhe específico, fale de forma genérica em vez de "
+        "inventar.\n"
+        "- Seja concreto e direto; não repita ideias nem encha linguiça.\n"
         "Formato para CADA dia:\n"
-        "- Um subtítulo `### 📅 Dia N — <tema curto do dia>`.\n"
-        "- Um parágrafo envolvente ligando os locais do dia.\n"
-        "- Uma linha `> 💡 **Dica:** ...` com algo prático (transporte, melhor "
-        "horário ou onde comer perto).\n"
-        "Use emojis com bom gosto para dar vida (🏛️ 🍷 🌅 🚇 📸 etc.), sem exagero. "
-        "Comece direto no conteúdo, sem título principal."
+        "- Subtítulo `### 📅 Dia N — <tema curto>`.\n"
+        "- Um parágrafo (3 a 5 frases) ligando os locais do dia.\n"
+        "- Uma linha `> 💡 **Dica:** ...` prática e plausível (transporte, melhor "
+        "horário ou tipo de comida da região).\n"
+        "Emojis com moderação e bom gosto (🏛️ 🍷 🌅 🚇 📸). Comece direto no "
+        "conteúdo, sem título principal."
     )
     user = (
         f"Destino: {dest}. Estilo: {r.style}. Viajantes: {r.travelers}. "
@@ -167,7 +216,7 @@ def narrate(plan, model: str | None = None) -> str:
     return _chat(
         [{"role": "system", "content": system},
          {"role": "user", "content": user}],
-        model or DEFAULT_MODEL, temperature=0.6)
+        model or DEFAULT_MODEL, temperature=0.45, stream=True, echo=True)
 
 
 # ---------------------------------------------------------------------------
@@ -176,23 +225,28 @@ def narrate(plan, model: str | None = None) -> str:
 def generate_full(text: str, model: str | None = None) -> str:
     """Gera um roteiro completo em Markdown apenas com a IA local."""
     system = (
-        "Você é um planejador de viagens premium. A partir do pedido do usuário, "
-        "gere um roteiro completo em português do Brasil, em Markdown bonito e "
-        "bem estruturado, usando emojis com bom gosto nos títulos de seção. "
+        "Você é um planejador de viagens experiente. A partir do pedido do "
+        "usuário, gere um roteiro completo em português do Brasil natural e "
+        "fluente, em Markdown bem estruturado, com emojis nos títulos de seção.\n"
+        "REGRAS DE QUALIDADE:\n"
+        "- Cite apenas atrações reais e conhecidas do destino. Se não tiver "
+        "certeza de um nome específico, descreva de forma genérica (ex.: 'o "
+        "centro histórico') em vez de inventar.\n"
+        "- NÃO invente endereços. Para custos, use faixas amplas e realistas, "
+        "deixando claro que são estimativas.\n"
+        "- Seja conciso e concreto; evite repetições e frases de efeito vazias.\n"
         "Estrutura obrigatória:\n"
         "  `# ✈️ <Destino>` (título principal)\n"
-        "  `## 🌎 Visão Geral` — 2 a 3 frases que dão vontade de viajar.\n"
+        "  `## 🌎 Visão Geral` — 2 a 3 frases.\n"
         "  `## 🗺️ Roteiro Dia a Dia` — para cada dia um `### 📅 Dia N — <tema>`, "
         "um parágrafo e uma linha `> 💡 **Dica:** ...`.\n"
         "  `## 🏨 Hospedagem` e `## 🚇 Transporte` — recomendações práticas.\n"
-        "  `## 💰 Estimativa de Custos` — em forma de tabela Markdown "
-        "(| Item | Valor aprox. |).\n"
-        "Seja específico, realista e use emojis pertinentes, sem poluir."
+        "  `## 💰 Estimativa de Custos` — tabela Markdown (| Item | Valor aprox. |)."
     )
     body = _chat(
         [{"role": "system", "content": system},
          {"role": "user", "content": text}],
-        model or DEFAULT_MODEL, temperature=0.7)
+        model or DEFAULT_MODEL, temperature=0.45, stream=True, echo=True)
     disclaimer = (
         "\n\n---\n_⚠️ Roteiro gerado 100% por IA local (Ollama) — locais, preços e "
         "horários podem estar imprecisos. Confira antes de reservar._"

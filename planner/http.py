@@ -65,3 +65,26 @@ def post_json(url: str, payload: dict, headers: dict | None = None,
     hdrs = {"Content-Type": "application/json", **(headers or {})}
     req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
     return _request(req, timeout)
+
+
+def post_json_stream(url: str, payload: dict, headers: dict | None = None,
+                     timeout: float = 600):
+    """POST que itera respostas NDJSON (uma por linha), como o streaming do Ollama.
+
+    O `timeout` vale por leitura de socket: enquanto chegarem tokens dentro da
+    janela, a geração não expira — ideal para máquinas lentas (CPU).
+    """
+    body = json.dumps(payload).encode("utf-8")
+    hdrs = {"Content-Type": "application/json", **(headers or {})}
+    req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for line in resp:
+                line = line.strip()
+                if line:
+                    yield json.loads(line.decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body_txt = e.read().decode("utf-8", "replace") if e.fp else ""
+        raise HttpError(e.code, body_txt) from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise HttpError(0, str(e)) from e
